@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>k-Means, Step by Step — Interactive</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#ffffff; --ink:#15181d; --muted:#6b7280; --line:#e3e6eb;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--ink)}
+  body{
+    font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  header{padding:22px 18px 4px;max-width:1400px;margin:0 auto}
+  header h1{margin:0;font-size:19px;font-weight:650;letter-spacing:-.01em}
+  header p{margin:5px 0 0;color:var(--muted);font-size:13.5px;max-width:780px}
+  .wrap{
+    display:grid;grid-template-columns:296px minmax(0,1fr);gap:16px;
+    padding:16px 18px 28px;max-width:1400px;margin:0 auto;align-items:start;
+  }
+  @media(max-width:880px){ .wrap{grid-template-columns:1fr} }
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;
+        box-shadow:0 1px 2px rgba(16,24,40,.04)}
+  aside{padding:16px}
+  aside h2{margin:0 0 12px;font-size:11px;font-weight:650;letter-spacing:.08em;
+           text-transform:uppercase;color:var(--muted)}
+  .field{margin-bottom:13px}
+  .field label{display:block;font-size:12.5px;font-weight:550;margin-bottom:4px;color:#374151}
+  .field .sub{font-weight:400;color:var(--muted)}
+  select{
+    width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:8px;
+    font:13px/1.4 inherit;color:var(--ink);background:#fcfcfd;
+  }
+  input[type=number]{
+    width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:8px;
+    font:13.5px/1.4 var(--mono);color:var(--ink);background:#fcfcfd;
+  }
+  select:focus,input[type=number]:focus{outline:2px solid rgba(37,99,235,.25);border-color:#2563eb}
+  input[type=range]{width:100%;accent-color:#2563eb;margin:6px 0 2px}
+  .segmented{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  .segmented button{
+    flex:1;padding:7px 3px;border:0;background:#fcfcfd;font:12px/1.2 inherit;color:#4b5563;
+    cursor:pointer;border-right:1px solid var(--line);white-space:nowrap;
+  }
+  .segmented button:last-child{border-right:0}
+  .segmented button[aria-pressed=true]{background:#111827;color:#fff;font-weight:600}
+  .btnrow{display:flex;gap:6px;margin-top:2px}
+  .btnrow button{
+    flex:1;padding:8px 4px;border:1px solid var(--line);background:#fcfcfd;border-radius:8px;
+    font:13px/1 inherit;color:#374151;cursor:pointer;
+  }
+  .btnrow button:hover{background:#f1f3f6}
+  .btnrow button.primary{background:#111827;border-color:#111827;color:#fff;font-weight:600}
+  .btnrow button.primary:hover{background:#1f2937}
+  button.reset{
+    width:100%;margin-top:10px;padding:8px;border:1px solid var(--line);background:#fcfcfd;
+    border-radius:8px;font:13px/1 inherit;color:#374151;cursor:pointer
+  }
+  button.reset:hover{background:#f1f3f6}
+  .hr{height:1px;background:var(--line);margin:16px 0 14px}
+  .note{font-size:12px;line-height:1.55;color:var(--muted)}
+  .note b{color:#374151;font-weight:600}
+  .chk{display:flex;align-items:center;gap:7px;font-size:12.5px;color:#374151;margin-top:10px;cursor:pointer}
+  .chk input{accent-color:#2563eb;width:15px;height:15px;margin:0}
+  main{display:grid;gap:14px;min-width:0}
+  .plot{padding:6px 6px 2px}
+  canvas{display:block;width:100%;border-radius:10px}
+  #main{height:430px;touch-action:none}
+  #inert{height:190px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(126px,1fr));gap:1px;
+         background:var(--line);border-radius:12px;overflow:hidden;margin:0 6px 6px}
+  .stat{background:#fff;padding:10px 12px}
+  .stat .k{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);
+           font-weight:600;white-space:nowrap}
+  .stat .v{font:15.5px/1.3 var(--mono);font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums;
+           overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .stat.a .v{color:#2563eb}
+  .stat.done .v{color:#059669}
+  .caption{padding:8px 14px 12px;font-size:12.5px;color:var(--muted)}
+  .caption b{color:#374151;font-weight:600}
+  .badge{display:inline-block;padding:1px 7px;border-radius:20px;font-size:11px;font-weight:650;
+         letter-spacing:.03em;vertical-align:1px}
+  .badge.assign{background:#dbeafe;color:#1d4ed8}
+  .badge.update{background:#ffedd5;color:#c2410c}
+  .badge.conv{background:#d1fae5;color:#047857}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>k-Means, Step by Step</h1>
+  <p>Lloyd's algorithm on a two-dimensional data set. Each press of <b>Step</b> performs one
+     half-iteration: the <b>assignment</b> step colours every point by its nearest centroid,
+     then the <b>update</b> step moves each centroid to the mean of its points. The inertia
+     (within-cluster sum of squares) can only fall — but where it stops depends on where
+     you started.</p>
+</header>
+
+<div class="wrap">
+  <aside class="card">
+    <h2>Input</h2>
+
+    <div class="field">
+      <label for="dataset">Data set</label>
+      <select id="dataset">
+        <option value="blobs3">Three blobs</option>
+        <option value="blobs4">Four blobs</option>
+        <option value="uneven">Uneven sizes</option>
+        <option value="elongated">Elongated</option>
+        <option value="ring">Ring + core</option>
+        <option value="uniform">Uniform noise</option>
+      </select>
+      <div class="btnrow" style="margin-top:6px">
+        <button type="button" id="reseed">New sample</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="k">Number of clusters <span class="sub">k</span></label>
+      <input id="k" type="range" min="2" max="6" step="1" value="3">
+      <div style="font:13px/1 var(--mono);color:#374151;margin-top:2px" id="kval">k = 3</div>
+    </div>
+
+    <div class="field">
+      <label>Initialisation</label>
+      <div class="segmented" id="initmode">
+        <button type="button" data-m="forgy" aria-pressed="true">Random</button>
+        <button type="button" data-m="pp" aria-pressed="false">k-means++</button>
+        <button type="button" data-m="manual" aria-pressed="false">Click</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="btnrow">
+        <button type="button" id="step" class="primary">Step</button>
+        <button type="button" id="run">Run</button>
+      </div>
+      <button class="reset" id="reset" type="button">Re-initialise (new centroids)</button>
+    </div>
+
+    <label class="chk"><input type="checkbox" id="lines"> Show point &#8594; centroid lines</label>
+
+    <div class="hr"></div>
+
+    <p class="note">
+      Features are <b>standardised</b>, so the axes are abstract units. Centroid markers can be
+      <b>dragged</b>; in <b>Click</b> mode, click empty space to place the next centroid.
+      Every re-initialisation keeps the previous run's inertia curve in grey, so you can see
+      how often a different start lands in a different local minimum.
+    </p>
+  </aside>
+
+  <main>
+    <section class="card plot">
+      <canvas id="main"></canvas>
+      <div class="stats">
+        <div class="stat"><div class="k">Iteration</div><div class="v" id="o-iter">—</div></div>
+        <div class="stat"><div class="k">Next step</div><div class="v" id="o-phase">—</div></div>
+        <div class="stat a"><div class="k">Inertia (WCSS)</div><div class="v" id="o-inertia">—</div></div>
+        <div class="stat"><div class="k">Change</div><div class="v" id="o-delta">—</div></div>
+        <div class="stat"><div class="k">Non-empty</div><div class="v" id="o-nonempty">—</div></div>
+        <div class="stat done"><div class="k">Restarts / best</div><div class="v" id="o-runs">—</div></div>
+      </div>
+      <div class="caption" id="caption">—</div>
+    </section>
+
+    <section class="card plot">
+      <canvas id="inert"></canvas>
+      <div class="caption">
+        <b>Inertia by half-iteration.</b> The curve is a staircase that never rises — that is
+        exactly why k-means terminates. Two runs on the same data can flatten out at different
+        heights (grey curves), which is what "a local minimum" means in practice. The vertical
+        axis is scaled to the converged values, so a wildly bad initial assignment enters from
+        the top edge.
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ================================================================ */
+  /* Small utilities                                                   */
+  /* ================================================================ */
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const dist2 = (p, c) => (p.x - c.x) * (p.x - c.x) + (p.y - c.y) * (p.y - c.y);
+
+  function fmt(v, d) {
+    if (!isFinite(v)) return '—';
+    return v.toFixed(d === undefined ? 2 : d);
+  }
+
+  function hexToRgb(h) {
+    return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  }
+
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  function makeGauss(rnd) {
+    let spare = null;
+    return function () {
+      if (spare !== null) { const s = spare; spare = null; return s; }
+      let u = 0;
+      while (u === 0) u = rnd();
+      const v = rnd();
+      const m = Math.sqrt(-2 * Math.log(u));
+      spare = m * Math.sin(2 * Math.PI * v);
+      return m * Math.cos(2 * Math.PI * v);
+    };
+  }
+
+  /* ================================================================ */
+  /* Data sets                                                         */
+  /* ================================================================ */
+  const DATASETS = {
+    blobs3: { groups: [
+      { cx: 27, cy: 33, sx: 8, sy: 9, rho: 0.20, n: 40 },
+      { cx: 73, cy: 25, sx: 7, sy: 8, rho: 0.30, n: 40 },
+      { cx: 52, cy: 75, sx: 9, sy: 7, rho: -0.20, n: 40 }] },
+    blobs4: { groups: [
+      { cx: 25, cy: 25, sx: 7, sy: 7, rho: 0.10, n: 30 },
+      { cx: 74, cy: 27, sx: 7, sy: 6, rho: -0.10, n: 30 },
+      { cx: 28, cy: 75, sx: 6, sy: 7, rho: 0.10, n: 30 },
+      { cx: 75, cy: 72, sx: 8, sy: 7, rho: 0.00, n: 30 }] },
+    uneven: { groups: [
+      { cx: 62, cy: 38, sx: 16, sy: 14, rho: 0.30, n: 95 },
+      { cx: 26, cy: 70, sx: 5, sy: 5, rho: 0.00, n: 22 },
+      { cx: 44, cy: 30, sx: 3.5, sy: 3.5, rho: 0.00, n: 16 }] },
+    elongated: { groups: [
+      { cx: 50, cy: 50, sx: 22, sy: 5, rho: 0.55, n: 95 },
+      { cx: 70, cy: 22, sx: 10, sy: 6, rho: -0.40, n: 35 }] },
+    ring: { groups: [
+      { cx: 50, cy: 50, sx: 26, sy: 26, rho: 0, n: 110, ring: true },
+      { cx: 50, cy: 50, sx: 6, sy: 6, rho: 0, n: 26 }] },
+    uniform: { groups: [
+      { cx: 50, cy: 50, sx: 26, sy: 26, rho: 0, n: 130, uniform: true }] }
+  };
+
+  function buildPoints(key, seed) {
+    const spec = DATASETS[key];
+    const rnd = mulberry32((seed * 7919 + 13) >>> 0);
+    const gauss = makeGauss(rnd);
+    const pts = [];
+    for (const g of spec.groups) {
+      for (let i = 0; i < g.n; i++) {
+        let x, y;
+        if (g.uniform) {
+          x = 6 + rnd() * 88; y = 6 + rnd() * 88;
+        } else if (g.ring) {
+          const th = rnd() * Math.PI * 2;
+          const r = g.sx + gauss() * 4.2;
+          x = g.cx + Math.cos(th) * r; y = g.cy + Math.sin(th) * r;
+        } else {
+          const z1 = gauss(), z2 = gauss();
+          x = g.cx + g.sx * z1;
+          y = g.cy + g.sy * (g.rho * z1 + Math.sqrt(1 - g.rho * g.rho) * z2);
+        }
+        pts.push({ x: clamp(x, 2, 98), y: clamp(y, 2, 98) });
+      }
+    }
+    return pts;
+  }
+
+  /* ================================================================ */
+  /* State                                                             */
+  /* ================================================================ */
+  const COLORS = ['#2563eb', '#ea580c', '#059669', '#7c3aed', '#db2777', '#0891b2'];
+  const GREY = '#9ca3af';
+
+  const S = {
+    dataset: 'blobs3',
+    seed: 1,
+    k: 3,
+    initMode: 'forgy',
+    points: [],
+    cents: [],
+    assign: [],
+    phase: 'assign',
+    iter: 0,
+    converged: false,
+    hist: [],
+    ghosts: [],
+    prevCents: null,
+    dragging: -1,
+    showLines: false
+  };
+
+  function computeInertia() {
+    let s = 0;
+    for (let i = 0; i < S.points.length; i++) {
+      const a = S.assign[i];
+      if (a < 0 || a >= S.cents.length) continue;
+      s += dist2(S.points[i], S.cents[a]);
+    }
+    return s;
+  }
+
+  function liveAssign() {
+    const out = new Array(S.points.length);
+    for (let i = 0; i < S.points.length; i++) {
+      const p = S.points[i];
+      let bi = 0, bd = Infinity;
+      for (let j = 0; j < S.cents.length; j++) {
+        const d = dist2(p, S.cents[j]);
+        if (d < bd) { bd = d; bi = j; }
+      }
+      out[i] = bi;
+    }
+    return out;
+  }
+
+  /* ================================================================ */
+  /* Initialisation                                                    */
+  /* ================================================================ */
+  function initForgy() {
+    const idx = S.points.map((_, i) => i);
+    for (let i = idx.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const t = idx[i]; idx[i] = idx[j]; idx[j] = t;
+    }
+    return idx.slice(0, S.k).map((i) => ({ x: S.points[i].x, y: S.points[i].y }));
+  }
+
+  function initPP() {
+    const pts = S.points;
+    if (!pts.length) return [];
+    const first = Math.floor(Math.random() * pts.length);
+    const cents = [{ x: pts[first].x, y: pts[first].y }];
+    const d2 = pts.map((p) => dist2(p, cents[0]));
+    while (cents.length < S.k) {
+      const tot = d2.reduce((a, b) => a + b, 0);
+      let pick = 0;
+      if (tot > 0) {
+        let r = Math.random() * tot;
+        for (let i = 0; i < pts.length; i++) {
+          r -= d2[i];
+          if (r <= 0) { pick = i; break; }
+          pick = i;
+        }
+      }
+      const c = { x: pts[pick].x, y: pts[pick].y };
+      cents.push(c);
+      for (let i = 0; i < pts.length; i++) {
+        const dd = dist2(pts[i], c);
+        if (dd < d2[i]) d2[i] = dd;
+      }
+    }
+    return cents;
+  }
+
+  function ghostPush() {
+    const h = S.hist;
+    if (h.length >= 2 && isFinite(h[h.length - 1].inertia)) {
+      S.ghosts.push(h.map((p) => ({ t: p.t, inertia: p.inertia })));
+      while (S.ghosts.length > 6) S.ghosts.shift();
+    }
+  }
+
+  function reinit() {
+    ghostPush();
+    S.hash = 0;
+    S.assign = S.points.map(() => -1);
+    S.iter = 0;
+    S.converged = false;
+    S.phase = 'assign';
+    S.hist = [];
+    S.prevCents = null;
+    S.dragging = -1;
+    if (S.initMode === 'manual') S.cents = [];
+    else S.cents = (S.initMode === 'pp' ? initPP() : initForgy());
+    stopRun();
+    draw();
+  }
+
+  function rebuildData() {
+    S.points = buildPoints(S.dataset, S.seed);
+    S.ghosts = [];
+    S.hist = [];
+    reinit();
+  }
+
+  /* ================================================================ */
+  /* One half-iteration                                                */
+  /* ================================================================ */
+  function stepAssign() {
+    const prev = S.assign;
+    const next = new Array(S.points.length);
+    let changed = false;
+    for (let i = 0; i < S.points.length; i++) {
+      const p = S.points[i];
+      let bi = 0, bd = Infinity;
+      for (let j = 0; j < S.cents.length; j++) {
+        const d = dist2(p, S.cents[j]);
+        if (d < bd) { bd = d; bi = j; }
+      }
+      next[i] = bi;
+      if (prev[i] !== bi) changed = true;
+    }
+    S.assign = next;
+    S.prevCents = null;
+    S.hist.push({ t: S.hist.length, inertia: computeInertia(), phase: 'assign' });
+    S.phase = 'update';
+    if (!changed) S.converged = true;
+  }
+
+  function stepUpdate() {
+    const sums = S.cents.map(() => ({ x: 0, y: 0, n: 0 }));
+    for (let i = 0; i < S.points.length; i++) {
+      const a = S.assign[i];
+      if (a < 0) continue;
+      sums[a].x += S.points[i].x;
+      sums[a].y += S.points[i].y;
+      sums[a].n++;
+    }
+    S.prevCents = S.cents.map((c) => ({ x: c.x, y: c.y }));
+    let maxMove = 0;
+    S.cents = S.cents.map((c, j) => {
+      const s = sums[j];
+      if (s.n === 0) return { x: c.x, y: c.y };
+      return { x: s.x / s.n, y: s.y / s.n };
+    });
+    for (let j = 0; j < S.cents.length; j++) {
+      const dx = S.cents[j].x - S.prevCents[j].x;
+      const dy = S.cents[j].y - S.prevCents[j].y;
+      maxMove = Math.max(maxMove, Math.hypot(dx, dy));
+    }
+    S.iter++;
+    S.hist.push({ t: S.hist.length, inertia: computeInertia(), phase: 'update' });
+    S.phase = 'assign';
+    if (maxMove < 1e-4) S.converged = true;
+  }
+
+  function step() {
+    if (S.converged) return false;
+    if (S.cents.length < S.k) return false;
+    if (S.phase === 'assign') stepAssign(); else stepUpdate();
+    draw();
+    if (S.converged) stopRun();
+    return true;
+  }
+
+  /* ================================================================ */
+  /* Canvas plumbing                                                   */
+  /* ================================================================ */
+  function fitCanvas(cv) {
+    const dpr = window.devicePixelRatio || 1;
+    const r = cv.getBoundingClientRect();
+    const w = Math.max(240, Math.round(r.width));
+    const h = Math.max(120, Math.round(r.height));
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+    }
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    return { ctx, w, h };
+  }
+
+  function niceTicks(min, max, target) {
+    const span = max - min;
+    if (!(span > 0)) return { ticks: [min], step: 1 };
+    const rough = span / target;
+    const mag = Math.pow(10, Math.floor(Math.log10(rough)));
+    const norm = rough / mag;
+    const step = mag * (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10);
+    const out = [];
+    let t = Math.ceil(min / step) * step;
+    for (; t <= max + step * 1e-9; t += step) out.push(Math.abs(t) < step * 1e-9 ? 0 : t);
+    return { ticks: out, step };
+  }
+
+  const FONT = '12px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif';
+  const FONTB = '600 12px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif';
+  const MONO = '11.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
+  const C = { axis: '#a3aab4', grid: '#eceef1', ink: '#15181d', muted: '#6b7280' };
+
+  /* ================================================================ */
+  /* Main scatter                                                      */
+  /* ================================================================ */
+  const mainCv = $('main');
+  const off = document.createElement('canvas');
+
+  function drawMain() {
+    const { ctx, w: W, h: H } = fitCanvas(mainCv);
+    const pad = { l: 44, r: 16, t: 14, b: 46 };
+    const plotW = W - pad.l - pad.r;
+    const plotH = H - pad.t - pad.b;
+    const X = (v) => pad.l + (v / 100) * plotW;
+    const Y = (v) => H - pad.b - (v / 100) * plotH;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(pad.l, pad.t, plotW, plotH);
+
+    /* --- Voronoi background ------------------------------------- */
+    if (S.cents.length) {
+      const CELL = 4;
+      const cw = Math.max(2, Math.ceil(plotW / CELL));
+      const ch = Math.max(2, Math.ceil(plotH / CELL));
+      if (off.width !== cw || off.height !== ch) { off.width = cw; off.height = ch; }
+      const octx = off.getContext('2d');
+      const img = octx.createImageData(cw, ch);
+      const d = img.data;
+      const cols = COLORS.slice(0, S.cents.length).map(hexToRgb);
+      for (let j = 0; j < ch; j++) {
+        const dy = 100 * (1 - ((j + 0.5) / ch));
+        for (let i = 0; i < cw; i++) {
+          const dx = 100 * ((i + 0.5) / cw);
+          let bi = 0, bd = Infinity;
+          for (let c = 0; c < S.cents.length; c++) {
+            const ax = dx - S.cents[c].x, ay = dy - S.cents[c].y;
+            const dd = ax * ax + ay * ay;
+            if (dd < bd) { bd = dd; bi = c; }
+          }
+          const o = (j * cw + i) * 4;
+          d[o] = cols[bi][0]; d[o + 1] = cols[bi][1]; d[o + 2] = cols[bi][2]; d[o + 3] = 46;
+        }
+      }
+      octx.putImageData(img, 0, 0);
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(off, 0, 0, cw, ch, pad.l, pad.t, plotW, plotH);
+      ctx.restore();
+    }
+
+    /* --- grid ---------------------------------------------------- */
+    ctx.strokeStyle = 'rgba(0,0,0,0.05)'; ctx.lineWidth = 1;
+    ctx.fillStyle = C.muted; ctx.font = MONO;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    for (let t = 0; t <= 100; t += 20) {
+      const px = X(t);
+      ctx.beginPath(); ctx.moveTo(px, pad.t); ctx.lineTo(px, pad.t + plotH); ctx.stroke();
+      ctx.fillText(String(t), px, pad.t + plotH + 7);
+    }
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (let t = 0; t <= 100; t += 20) {
+      const py = Y(t);
+      ctx.beginPath(); ctx.moveTo(pad.l, py); ctx.lineTo(pad.l + plotW, py); ctx.stroke();
+      if (t > 0) ctx.fillText(String(t), pad.l - 7, py);
+    }
+    ctx.font = FONT;
+    ctx.fillStyle = C.muted;
+    ctx.save();
+    ctx.translate(13, pad.t + plotH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('feature 2', 0, 0);
+    ctx.restore();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillText('feature 1', pad.l + plotW / 2, pad.t + plotH + 24);
+
+    /* --- point-to-centroid lines -------------------------------- */
+    if (S.showLines) {
+      ctx.save();
+      ctx.lineWidth = 1;
+      for (let i = 0; i < S.points.length; i++) {
+        const a = S.assign[i];
+        if (a < 0 || a >= S.cents.length) continue;
+        const p = S.points[i], c = S.cents[a];
+        ctx.strokeStyle = COLORS[a];
+        ctx.globalAlpha = 0.20;
+        ctx.beginPath(); ctx.moveTo(X(p.x), Y(p.y)); ctx.lineTo(X(c.x), Y(c.y)); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    /* --- points -------------------------------------------------- */
+    const groups = new Map();
+    for (let i = 0; i < S.points.length; i++) {
+      const a = S.assign[i];
+      const key = (a >= 0 && a < S.cents.length) ? a : -1;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(S.points[i]);
+    }
+    for (const [key, arr] of groups) {
+      ctx.fillStyle = key < 0 ? GREY : COLORS[key];
+      ctx.globalAlpha = 0.88;
+      ctx.beginPath();
+      for (const p of arr) {
+        ctx.moveTo(X(p.x) + 3.2, Y(p.y));
+        ctx.arc(X(p.x), Y(p.y), 3.2, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    /* --- previous centroid positions + movement arrows ----------- */
+    if (S.prevCents) {
+      for (let j = 0; j < S.prevCents.length; j++) {
+        const p = S.prevCents[j], c = S.cents[j];
+        const x1 = X(p.x), y1 = Y(p.y), x2 = X(c.x), y2 = Y(c.y);
+        if (Math.hypot(x2 - x1, y2 - y1) < 3) continue;
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = COLORS[j]; ctx.globalAlpha = 0.55; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(x1, y1, 6, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+        // arrow
+        ctx.save();
+        const ang = Math.atan2(y2 - y1, x2 - x1);
+        ctx.strokeStyle = COLORS[j]; ctx.globalAlpha = 0.8; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        const hl = 7;
+        ctx.beginPath();
+        ctx.moveTo(x2, y2); ctx.lineTo(x2 - hl * Math.cos(ang - 0.42), y2 - hl * Math.sin(ang - 0.42));
+        ctx.moveTo(x2, y2); ctx.lineTo(x2 - hl * Math.cos(ang + 0.42), y2 - hl * Math.sin(ang + 0.42));
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    /* --- centroids ----------------------------------------------- */
+    for (let j = 0; j < S.cents.length; j++) {
+      const c = S.cents[j];
+      const px = X(c.x), py = Y(c.y);
+      ctx.beginPath(); ctx.arc(px, py, 8.5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fill();
+      ctx.strokeStyle = COLORS[j]; ctx.lineWidth = 3; ctx.stroke();
+      ctx.beginPath(); ctx.arc(px, py, 2.4, 0, Math.PI * 2);
+      ctx.fillStyle = COLORS[j]; ctx.fill();
+    }
+
+    /* --- empty / manual hint ------------------------------------- */
+    if (S.cents.length < S.k) {
+      ctx.fillStyle = C.ink; ctx.font = FONTB;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const msg = 'Click ' + (S.k - S.cents.length) + ' more point' +
+                  (S.k - S.cents.length === 1 ? '' : 's') + ' to place a centroid';
+      ctx.fillText(msg, pad.l + plotW / 2, pad.t + 22);
+    }
+
+    // expose for pointer mapping
+    view = { pad, plotW, plotH, X, Y, W, H };
+  }
+
+  let view = null;
+
+  /* ================================================================ */
+  /* Inertia panel                                                     */
+  /* ================================================================ */
+  const inertCv = $('inert');
+
+  function drawInert() {
+    const { ctx, w: W, h: H } = fitCanvas(inertCv);
+    const pad = { l: 52, r: 16, t: 14, b: 34 };
+    const plotW = W - pad.l - pad.r;
+    const plotH = H - pad.t - pad.b;
+
+    let maxT = Math.max(8, S.hist.length + 1);
+
+    /* Scale to the converged values, not to a single bad initial assignment:
+       one unlucky start (two centroids in the same blob) can be 16x the final
+       inertia and would flatten everything interesting into the baseline. */
+    let maxFinal = 0, tailMax = 0;
+    const scanTail = (series) => {
+      for (let i = 1; i < series.length; i++) {
+        const v = series[i].inertia;
+        if (isFinite(v)) tailMax = Math.max(tailMax, v);
+      }
+    };
+    for (const g of S.ghosts) {
+      const f = g[g.length - 1].inertia;
+      if (isFinite(f)) maxFinal = Math.max(maxFinal, f);
+      scanTail(g);
+    }
+    if (S.hist.length) {
+      const f = S.hist[S.hist.length - 1].inertia;
+      if (isFinite(f)) maxFinal = Math.max(maxFinal, f);
+    }
+    scanTail(S.hist);
+    const ymax = Math.max(2.6 * maxFinal, tailMax, 1);
+
+    const X = (t) => pad.l + (t / maxT) * plotW;
+    const Y = (v) => pad.t + plotH - (Math.min(v, ymax) / ymax) * plotH;
+
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(pad.l, pad.t, plotW, plotH);
+
+    /* grid + y labels */
+    const { ticks, step } = niceTicks(0, ymax, 4);
+    const dec = Math.max(0, Math.min(3, -Math.floor(Math.log10(step))));
+    ctx.strokeStyle = C.grid; ctx.lineWidth = 1;
+    ctx.fillStyle = C.muted; ctx.font = MONO;
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (const t of ticks) {
+      const py = Y(t);
+      ctx.beginPath(); ctx.moveTo(pad.l, py); ctx.lineTo(pad.l + plotW, py); ctx.stroke();
+      ctx.fillText(t.toFixed(dec), pad.l - 7, py);
+    }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    for (let t = 0; t <= maxT; t += Math.max(1, Math.round(maxT / 8))) {
+      ctx.fillText(String(t), X(t), pad.t + plotH + 7);
+    }
+    /* ghost curves */
+    const strokeSeries = (series, color, width, alpha) => {
+      if (series.length < 2) return;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = color; ctx.lineWidth = width;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(X(series[0].t), Y(series[0].inertia));
+      for (let i = 1; i < series.length; i++) {
+        ctx.lineTo(X(series[i].t), Y(series[i - 1].inertia));
+        ctx.lineTo(X(series[i].t), Y(series[i].inertia));
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    for (const g of S.ghosts) strokeSeries(g, '#9ca3af', 1.4, 0.45);
+    if (S.hist.length >= 1) {
+      strokeSeries(S.hist, '#2563eb', 2.2, 1);
+      const last = S.hist[S.hist.length - 1];
+      ctx.beginPath(); ctx.arc(X(last.t), Y(last.inertia), 3.4, 0, Math.PI * 2);
+      ctx.fillStyle = '#2563eb'; ctx.fill();
+    }
+
+    /* best-so-far line + legend, top right */
+    const finalsG = S.ghosts.map((g) => g[g.length - 1].inertia).filter(isFinite);
+    const curFinal = (S.converged && S.hist.length) ? S.hist[S.hist.length - 1].inertia : NaN;
+    const pool = finalsG.slice();
+    if (isFinite(curFinal)) pool.push(curFinal);
+    if (pool.length) {
+      const best = Math.min.apply(null, pool);
+      if (isFinite(best)) {
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(107,114,128,0.8)'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(pad.l, Y(best)); ctx.lineTo(pad.l + plotW, Y(best)); ctx.stroke();
+        ctx.restore();
+
+        const lx = pad.l + plotW - 152;
+        const ly = pad.t + 11;
+        ctx.font = MONO; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+
+        ctx.save();
+        ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(107,114,128,0.85)'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + 15, ly); ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = '#6b7280';
+        ctx.fillText('best ' + fmt(best, 1), lx + 21, ly);
+
+        if (S.ghosts.length) {
+          ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.7;
+          ctx.beginPath(); ctx.moveTo(lx, ly + 15); ctx.lineTo(lx + 15, ly + 15); ctx.stroke();
+          ctx.globalAlpha = 1;
+          ctx.fillText('previous runs', lx + 21, ly + 15);
+        }
+      }
+    }
+  }
+
+  /* ================================================================ */
+  /* Stats + caption                                                   */
+  /* ================================================================ */
+  function updateStats() {
+    const h = S.hist;
+    const cur = h.length ? h[h.length - 1].inertia : NaN;
+    const prev = h.length > 1 ? h[h.length - 2].inertia : NaN;
+
+    $('o-iter').textContent = String(S.iter);
+    const ph = $('o-phase');
+    if (S.cents.length < S.k) ph.innerHTML = '<span class="badge assign">place</span>';
+    else if (S.converged) ph.innerHTML = '<span class="badge conv">converged</span>';
+    else ph.innerHTML = S.phase === 'assign'
+      ? '<span class="badge assign">assign</span>'
+      : '<span class="badge update">update</span>';
+
+    $('o-inertia').textContent = isFinite(cur) ? fmt(cur, 2) : '—';
+    $('o-delta').textContent = (isFinite(cur) && isFinite(prev)) ? (cur - prev).toFixed(2) : '—';
+
+    const used = new Set();
+    for (const a of S.assign) if (a >= 0) used.add(a);
+    $('o-nonempty').textContent = S.cents.length ? (used.size + ' / ' + S.k) : '—';
+
+    const finals = S.ghosts.map((g) => g[g.length - 1].inertia).filter(isFinite);
+    if (isFinite(cur) && (S.converged || S.hist.length > 1)) finals.push(cur);
+    const best = finals.length ? Math.min.apply(null, finals) : NaN;
+    $('o-runs').textContent = (S.ghosts.length + 1) + (isFinite(best) ? ' · ' + fmt(best, 1) : '');
+
+    const cap = $('caption');
+    if (S.cents.length < S.k) {
+      cap.innerHTML = '<b>Place the centroids.</b> Click on the plot to position the next one. ' +
+                      'Initialisation is the single biggest factor in which answer you get.';
+    } else if (S.converged) {
+      cap.innerHTML = '<b>Converged.</b> No point changes cluster, so the assignment and the ' +
+                      'centroids are mutually consistent. The inertia can no longer fall, but it is a ' +
+                      '<b>local</b> minimum: press “Re-initialise” a few times and watch the grey curves ' +
+                      'settle at different heights.';
+    } else if (h.length === 0) {
+      cap.innerHTML = '<b>Ready.</b> ' + S.cents.length + ' centroids placed. Press ' +
+                      '<b>Step</b> to run the assignment step: every point joins its nearest centroid.';
+    } else if (S.phase === 'update') {
+      cap.innerHTML = '<b>Assign step done.</b> Every point now belongs to its nearest centroid; the ' +
+                      'tinted regions are the resulting partition. Inertia = ' + fmt(cur, 2) +
+                      '. Next: move each centroid to the mean of its points.';
+    } else {
+      cap.innerHTML = '<b>Update step done.</b> Each centroid moved to the mean of the points ' +
+                      'assigned to it (dashed circles show where it was). Inertia fell to ' +
+                      fmt(cur, 2) + '. Next: re-assign the points.';
+    }
+  }
+
+  function draw() {
+    drawMain();
+    drawInert();
+    updateStats();
+  }
+
+  /* ================================================================ */
+  /* Controls                                                          */
+  /* ================================================================ */
+  let timer = null;
+
+  function stopRun() {
+    if (timer) { clearInterval(timer); timer = null; }
+    $('run').textContent = 'Run';
+  }
+
+  function startRun() {
+    if (timer) { stopRun(); return; }
+    $('run').textContent = 'Pause';
+    timer = setInterval(() => { if (!step()) stopRun(); }, 850);
+  }
+
+  $('step').addEventListener('click', () => { stopRun(); step(); });
+  $('run').addEventListener('click', startRun);
+  $('reset').addEventListener('click', () => reinit());
+
+  $('dataset').addEventListener('change', (e) => {
+    S.dataset = e.target.value;
+    S.seed = 1;
+    rebuildData();
+  });
+
+  $('reseed').addEventListener('click', () => {
+    S.seed = (S.seed % 9999) + 1;
+    S.points = buildPoints(S.dataset, S.seed);
+    S.ghosts = [];
+    reinit();
+  });
+
+  $('k').addEventListener('input', (e) => {
+    S.k = parseInt(e.target.value, 10);
+    $('kval').textContent = 'k = ' + S.k;
+    reinit();
+  });
+
+  Array.from($('initmode').children).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      Array.from($('initmode').children).forEach((b) =>
+        b.setAttribute('aria-pressed', String(b === btn)));
+      S.initMode = btn.dataset.m;
+      reinit();
+    });
+  });
+
+  $('lines').addEventListener('change', (e) => {
+    S.showLines = e.target.checked;
+    draw();
+  });
+
+  /* ================================================================ */
+  /* Pointer interaction: drag centroids, click to place               */
+  /* ================================================================ */
+  function toData(e) {
+    const r = mainCv.getBoundingClientRect();
+    const px = e.clientX - r.left;
+    const py = e.clientY - r.top;
+    const { pad, plotW, plotH } = view;
+    return {
+      x: clamp(((px - pad.l) / plotW) * 100, 0, 100),
+      y: clamp((1 - (py - pad.t) / plotH) * 100, 0, 100),
+      px, py
+    };
+  }
+
+  mainCv.addEventListener('pointerdown', (e) => {
+    if (!view) return;
+    stopRun();
+    const d = toData(e);
+
+    let bi = -1, bd = Infinity;
+    for (let j = 0; j < S.cents.length; j++) {
+      const dd = dist2(d, S.cents[j]);
+      if (dd < bd) { bd = dd; bi = j; }
+    }
+    const near = Math.sqrt(bd) < 6;
+
+    if (S.initMode === 'manual' && S.cents.length < S.k && !near) {
+      S.cents.push({ x: d.x, y: d.y });
+      if (S.cents.length === S.k) {
+        S.assign = S.points.map(() => -1);
+        S.phase = 'assign'; S.converged = false; S.hist = []; S.iter = 0;
+      }
+      draw();
+      return;
+    }
+    if (near) {
+      S.dragging = bi;
+      try { mainCv.setPointerCapture(e.pointerId); } catch (_) {}
+    }
+  });
+
+  mainCv.addEventListener('pointermove', (e) => {
+    if (S.dragging < 0) return;
+    const d = toData(e);
+    S.cents[S.dragging] = { x: d.x, y: d.y };
+    S.assign = liveAssign();
+    draw();
+  });
+
+  function endDrag(e) {
+    if (S.dragging < 0) return;
+    S.dragging = -1;
+    try { mainCv.releasePointerCapture(e.pointerId); } catch (_) {}
+    // moving a centroid restarts the run from the new positions
+    ghostPush();
+    S.assign = S.points.map(() => -1);
+    S.phase = 'assign'; S.converged = false; S.hist = []; S.iter = 0;
+    S.prevCents = null;
+    draw();
+  }
+  mainCv.addEventListener('pointerup', endDrag);
+  mainCv.addEventListener('pointercancel', endDrag);
+
+  /* keyboard: right arrow steps */
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' && !e.target.matches('input,select,button')) {
+      e.preventDefault(); stopRun(); step();
+    }
+  });
+
+  /* ================================================================ */
+  /* Resize + boot                                                     */
+  /* ================================================================ */
+  let raf = null;
+  const ro = new ResizeObserver(() => {
+    if (raf) cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(draw);
+  });
+  ro.observe(mainCv);
+  ro.observe(inertCv);
+
+  S.points = buildPoints(S.dataset, S.seed);
+  reinit();
+  requestAnimationFrame(draw);
+
+  /* test hook */
+  window.__kmeans__ = { S, step, draw, reinit, rebuildData, stopRun, computeInertia, liveAssign };
+})();
+</script>
+</body>
+</html>
